@@ -1,0 +1,6 @@
+[Unit]
+Description=Apply the staged NL2SQL Puppet catalog
+
+[Service]
+Type=oneshot
+ExecStart=/opt/nl2sql/bin/converge

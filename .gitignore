@@ -102,3 +102,11 @@ lerna-debug.log*
 *.sw?
 Thumbs.db
 models/*.pt
+
+# Local Terraform lab state and plans
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+terraform.tfvars
+/devops/lab_hosts.json

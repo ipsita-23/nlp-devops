@@ -1,0 +1,23 @@
+[Unit]
+Description=NL2SQL FastAPI
+After=network.target
+
+[Service]
+User=nl2sql
+Group=nl2sql
+WorkingDirectory=/opt/nl2sql/current
+Environment=HF_HOME=/opt/nl2sql/shared/hf_cache
+Environment=HF_HUB_OFFLINE=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/nl2sql/current/.venv/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=always
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/nl2sql/shared
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

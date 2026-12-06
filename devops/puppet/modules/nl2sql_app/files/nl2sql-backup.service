@@ -1,0 +1,8 @@
+[Unit]
+Description=Take a consistent NL2SQL SQLite snapshot
+
+[Service]
+Type=oneshot
+User=nl2sql
+Group=nl2sql
+ExecStart=/opt/nl2sql/bin/backup-db

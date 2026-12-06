@@ -4,6 +4,8 @@
 
 Convert plain English questions into SQL queries using SentenceTransformer embeddings and cosine similarity for intelligent schema matching.
 
+The [DevOps lab guide](devops/README.md) covers local deployment, monitoring, and recovery with Terraform, Puppet, and Nagios.
+
 ---
 
 ## Tech Stack

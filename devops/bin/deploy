@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+revision=$(git rev-parse --verify "${1:-HEAD}^{commit}")
+git cat-file -e "$revision:devops/puppet/manifests/site.pp"
+archive=$(mktemp)
+trap 'rm -f "$archive"' EXIT
+git archive --format=tar "$revision" > "$archive"
+
+for host in 192.168.56.10 192.168.56.20; do
+  destination="ubuntu@$host"
+  ssh "$destination" sudo cloud-init status --wait
+  remote_archive=$(ssh "$destination" 'mktemp /tmp/nl2sql.XXXXXX')
+  scp -q "$archive" "$destination:$remote_archive"
+  ssh "$destination" sudo bash -s -- "$revision" "$remote_archive" <<'REMOTE'
+set -euo pipefail
+revision=$1
+archive=$2
+staged=/opt/nl2sql/staged
+stage="$staged/$revision"
+install -d -m 0755 "$staged"
+
+exec 9>/run/lock/nl2sql-converge.lock
+flock 9
+temporary=$(mktemp -d /opt/nl2sql/.stage.XXXXXX)
+trap 'rm -rf "$temporary"; rm -f "$archive"' EXIT
+
+if [[ ! -d $stage ]]; then
+  mkdir "$temporary/repo"
+  tar --extract --file="$archive" --directory="$temporary/repo" --no-same-owner
+  mv "$temporary/repo" "$stage"
+fi
+
+result=0
+FACTER_nl2sql_release="$revision" /usr/bin/puppet apply --detailed-exitcodes \
+  --certname "$(hostname -s)" --modulepath "$stage/devops/puppet/modules" \
+  "$stage/devops/puppet/manifests/site.pp" || result=$?
+case "$result" in
+  0|2)
+    ln -s "$stage" "$temporary/config"
+    mv -Tf "$temporary/config" /opt/nl2sql/config
+    ;;
+  *) exit "$result" ;;
+esac
+REMOTE
+done
+
+for _ in {1..30}; do
+  if python3 devops/bin/smoke.py; then
+    exit 0
+  fi
+  sleep 2
+done
+exit 1

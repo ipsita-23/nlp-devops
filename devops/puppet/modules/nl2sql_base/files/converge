@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Share the lock with deploy so a timer run cannot apply a superseded catalog.
+exec 9>/run/lock/nl2sql-converge.lock
+flock 9
+stage=$(readlink -f /opt/nl2sql/config)
+if [[ ${1:-} == --check ]]; then
+  set -- --noop
+else
+  set --
+fi
+result=0
+FACTER_nl2sql_release="${stage##*/}" /usr/bin/puppet apply --detailed-exitcodes \
+  --certname "$(hostname -s)" --modulepath "$stage/devops/puppet/modules" \
+  "$@" "$stage/devops/puppet/manifests/site.pp" || result=$?
+if [[ $# == 1 ]]; then
+  exit "$result"
+fi
+case "$result" in
+  0|2) exit 0 ;;
+  *) exit "$result" ;;
+esac

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+terraform -chdir=devops/terraform plan -detailed-exitcode
+for host in 192.168.56.10 192.168.56.20; do
+  ssh "ubuntu@$host" sudo /opt/nl2sql/bin/converge --check
+done
+python3 devops/bin/smoke.py
+ssh ubuntu@192.168.56.20 sudo nagios4 -v /etc/nagios4/nagios.cfg
+ssh ubuntu@192.168.56.20 /usr/lib/nagios/plugins/check_nrpe -H 192.168.56.10 -c check_service
+
+if [[ ${1:-} == --restart-drill ]]; then
+  ssh ubuntu@192.168.56.10 sudo bash -s <<'REMOTE'
+set -euo pipefail
+before=$(systemctl show -p MainPID --value nl2sql)
+[[ $before != 0 ]]
+systemctl kill --kill-whom=main --signal=SIGKILL nl2sql
+for _ in {1..30}; do
+  after=$(systemctl show -p MainPID --value nl2sql)
+  if [[ $after != 0 && $after != "$before" ]] && curl -fsS --max-time 2 http://127.0.0.1:8000/health; then
+    exit 0
+  fi
+  sleep 2
+done
+exit 1
+REMOTE
+  python3 devops/bin/smoke.py
+fi

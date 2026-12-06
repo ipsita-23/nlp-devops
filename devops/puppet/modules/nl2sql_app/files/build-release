@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+revision=$1
+[[ $revision =~ ^[0-9a-f]{40}$ ]]
+base=/opt/nl2sql
+release="$base/releases/$revision"
+shared="$base/shared"
+
+if [[ ${2:-} == seed ]]; then
+  temporary=$(mktemp -d "$shared/.seed.XXXXXX")
+  trap 'rm -rf "$temporary"' EXIT
+  chown nl2sql:nl2sql "$temporary"
+  cd "$temporary"
+  runuser -u nl2sql -- "$release/.venv/bin/python" "$release/dataset/seed_data.py"
+  chmod 0640 academic.db
+  mv -n academic.db "$shared/academic.db"
+  exit
+fi
+
+version=22.23.5
+case "$(uname -m)" in
+  x86_64) arch=x64; checksum=cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8 ;;
+  aarch64) arch=arm64; checksum=2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09 ;;
+  *) printf 'Unsupported Node.js architecture\n' >&2; exit 1 ;;
+esac
+node="$base/node-$version"
+if [[ ! -x "$node/bin/node" ]]; then
+  temporary=$(mktemp -d "$base/.node.XXXXXX")
+  trap 'rm -rf "$temporary"' EXIT
+  archive="node-v$version-linux-$arch.tar.xz"
+  curl -fsS --connect-timeout 15 --max-time 180 --retry 3 \
+    "https://nodejs.org/dist/v$version/$archive" -o "$temporary/$archive"
+  (cd "$temporary" && printf '%s  %s\n' "$checksum" "$archive" | sha256sum -c -)
+  tar -xJf "$temporary/$archive" -C "$temporary"
+  mv "$temporary/${archive%.tar.xz}" "$node"
+fi
+
+# Puppet only calls this for an incomplete release. Build at the final venv path.
+rm -rf "$release"
+install -d -o nl2sql -g nl2sql -m 0755 "$release"
+cp -R "$base/staged/$revision"/{backend,dataset,frontend,requirements.txt} "$release/"
+chown -R nl2sql:nl2sql "$release"
+cd "$release"
+
+# Force the Linux CPU wheel so pip does not pull GPU libraries into the lab VM.
+runuser -u nl2sql -- python3 -m venv .venv
+runuser -u nl2sql -- .venv/bin/python -m pip install --no-cache-dir \
+  --index-url https://download.pytorch.org/whl/cpu torch
+runuser -u nl2sql -- .venv/bin/python -m pip install --no-cache-dir -r requirements.txt
+runuser -u nl2sql -- env PATH="$node/bin:$PATH" npm --prefix frontend ci --no-audit --no-fund
+runuser -u nl2sql -- env PATH="$node/bin:$PATH" npm --prefix frontend run build
+rm -rf frontend/node_modules
+runuser -u nl2sql -- env HF_HOME="$shared/hf_cache" .venv/bin/python -c \
+  'from sentence_transformers import SentenceTransformer; SentenceTransformer("all-MiniLM-L6-v2")'
+
+chown -R root:root "$release"
+ln -s "$shared/academic.db" academic.db
+ln -s "$shared/models" models
+touch .built

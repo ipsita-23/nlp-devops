@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "${1:-}" in
+  memory)
+    free=$(awk '/^MemTotal:/ {total=$2} /^MemAvailable:/ {available=$2}
+      END {if (total > 0) printf "%d", 100 * available / total; else exit 1}' /proc/meminfo)
+    if (( free < 10 )); then
+      printf 'CRITICAL - %s%% memory available\n' "$free"
+      exit 2
+    elif (( free < 20 )); then
+      printf 'WARNING - %s%% memory available\n' "$free"
+      exit 1
+    fi
+    printf 'OK - %s%% memory available\n' "$free"
+    ;;
+  service)
+    if ! systemctl is-active --quiet nl2sql; then
+      printf 'CRITICAL - nl2sql.service is inactive\n'
+      exit 2
+    fi
+    printf 'OK - nl2sql.service is active\n'
+    ;;
+  database)
+    database=/opt/nl2sql/shared/academic.db
+    if ! bytes=$(stat -c %s "$database") ||
+       ! sqlite3 -readonly -batch -bail "$database" 'SELECT id FROM students LIMIT 1' >/dev/null; then
+      printf 'CRITICAL - academic.db is unreadable or has no students table\n'
+      exit 2
+    fi
+    printf 'OK - academic.db is readable (%s bytes)\n' "$bytes"
+    ;;
+  *)
+    printf 'UNKNOWN - expected memory, service or database\n'
+    exit 3
+    ;;
+esac
