@@ -26,6 +26,6 @@ class nl2sql_nginx {
   service { 'nginx':
     ensure  => running,
     enable  => true,
-    require => [Exec['validate-nl2sql-nginx'], Service['nl2sql']],
+    require => Exec['validate-nl2sql-nginx'],
   }
 }

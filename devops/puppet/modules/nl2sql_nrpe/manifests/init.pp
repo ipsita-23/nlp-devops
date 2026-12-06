@@ -30,6 +30,6 @@ class nl2sql_nrpe {
     ensure  => running,
     enable  => true,
     require => [File['/opt/nl2sql/bin/check-host', '/etc/sudoers.d/nl2sql-nrpe', '/etc/nagios/nrpe.cfg'],
-                Package['monitoring-plugins-basic', 'sqlite3'], Service['nl2sql']],
+                Package['monitoring-plugins-basic', 'sqlite3']],
   }
 }

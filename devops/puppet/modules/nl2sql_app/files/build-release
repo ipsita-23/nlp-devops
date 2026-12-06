@@ -36,25 +36,32 @@ if [[ ! -x "$node/bin/node" ]]; then
   mv "$temporary/${archive%.tar.xz}" "$node"
 fi
 
-# Puppet only calls this for an incomplete release. Build at the final venv path.
-rm -rf "$release"
-install -d -o nl2sql -g nl2sql -m 0755 "$release"
-cp -R "$base/staged/$revision"/{backend,dataset,frontend,requirements.txt} "$release/"
+# Keep the venv at its final path and reuse it if a later build step needs retrying.
+if [[ ! -f "$release/.source-ready" ]]; then
+  rm -rf "$release"
+  install -d -o nl2sql -g nl2sql -m 0755 "$release"
+  cp -R "$base/staged/$revision"/{backend,dataset,frontend,requirements.txt} "$release/"
+  touch "$release/.source-ready"
+fi
 chown -R nl2sql:nl2sql "$release"
 cd "$release"
 
 # Force the Linux CPU wheel so pip does not pull GPU libraries into the lab VM.
-runuser -u nl2sql -- python3 -m venv .venv
-runuser -u nl2sql -- .venv/bin/python -m pip install --no-cache-dir \
-  --index-url https://download.pytorch.org/whl/cpu torch
-runuser -u nl2sql -- .venv/bin/python -m pip install --no-cache-dir -r requirements.txt
-runuser -u nl2sql -- env PATH="$node/bin:$PATH" npm --prefix frontend ci --no-audit --no-fund
+if [[ ! -f .python-ready ]]; then
+  runuser -u nl2sql -- python3 -m venv .venv
+  runuser -u nl2sql -- .venv/bin/python -m pip install --no-cache-dir \
+    --index-url https://download.pytorch.org/whl/cpu torch
+  runuser -u nl2sql -- .venv/bin/python -m pip install --no-cache-dir -r requirements.txt
+  touch .python-ready
+fi
+runuser -u nl2sql -- env PATH="$node/bin:$PATH" npm --prefix frontend ci \
+  --no-audit --no-fund --fetch-retries=4 --maxsockets=5
 runuser -u nl2sql -- env PATH="$node/bin:$PATH" npm --prefix frontend run build
 rm -rf frontend/node_modules
 runuser -u nl2sql -- env HF_HOME="$shared/hf_cache" .venv/bin/python -c \
   'from sentence_transformers import SentenceTransformer; SentenceTransformer("all-MiniLM-L6-v2")'
 
+ln -sfn "$shared/academic.db" academic.db
+ln -sfn "$shared/models" models
 chown -R root:root "$release"
-ln -s "$shared/academic.db" academic.db
-ln -s "$shared/models" models
 touch .built
