@@ -5,18 +5,23 @@ set -euo pipefail
 exec 9>/run/lock/nl2sql-converge.lock
 flock 9
 stage=$(readlink -f /opt/nl2sql/config)
-if [[ ${1:-} == --check ]]; then
-  set -- --noop
-else
-  set --
-fi
+export FACTER_nl2sql_release="${stage##*/}"
+manifest="$stage/devops/puppet/manifests/site.pp"
+puppet_args=(apply --detailed-exitcodes --color=false --certname "$(hostname -s)"
+  --modulepath "$stage/devops/puppet/modules")
+
 result=0
-FACTER_nl2sql_release="${stage##*/}" /usr/bin/puppet apply --detailed-exitcodes \
-  --certname "$(hostname -s)" --modulepath "$stage/devops/puppet/modules" \
-  "$@" "$stage/devops/puppet/manifests/site.pp" || result=$?
-if [[ $# == 1 ]]; then
+if [[ ${1:-} == --check ]]; then
+  output=$(/usr/bin/puppet "${puppet_args[@]}" --noop "$manifest" 2>&1) || result=$?
+  printf '%s\n' "$output"
+  # Puppet 8 exits zero for pending changes in a successful no-op run.
+  if (( result == 0 )) && grep -q ' (noop)$' <<< "$output"; then
+    exit 2
+  fi
   exit "$result"
 fi
+
+/usr/bin/puppet "${puppet_args[@]}" "$manifest" || result=$?
 case "$result" in
   0|2) exit 0 ;;
   *) exit "$result" ;;
