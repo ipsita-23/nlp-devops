@@ -1,3 +1,4 @@
+<%- | String $app_ip | -%>
 define command {
     command_name    nl2sql_http
     command_line    /usr/lib/nagios/plugins/check_http -I $HOSTADDRESS$ -u $ARG1$
@@ -19,7 +20,7 @@ define host {
     use             linux-server
     host_name       app-node
     alias           NL2SQL application
-    address         192.168.56.10
+    address         <%= $app_ip %>
     notifications_enabled 0
 }
 

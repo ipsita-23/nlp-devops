@@ -2,16 +2,16 @@
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
-terraform -chdir=devops/terraform plan -detailed-exitcode
-for host in 192.168.56.10 192.168.56.20; do
-  ssh "ubuntu@$host" sudo /opt/nl2sql/bin/converge --check
-done
-python3 devops/bin/smoke.py
-ssh ubuntu@192.168.56.20 sudo nagios4 -v /etc/nagios4/nagios.cfg
-ssh ubuntu@192.168.56.20 /usr/lib/nagios/plugins/check_nrpe -H 192.168.56.10 -c check_service
+source devops/bin/lab-env
+terraform -chdir="$terraform_dir" plan -detailed-exitcode
+ssh "${app_ssh[@]}" sudo /opt/nl2sql/bin/converge --check
+ssh "${ops_ssh[@]}" sudo /opt/nl2sql/bin/converge --check
+python3 devops/bin/smoke.py "$app_url"
+ssh "${ops_ssh[@]}" sudo nagios4 -v /etc/nagios4/nagios.cfg
+ssh "${ops_ssh[@]}" /usr/lib/nagios/plugins/check_nrpe -H "$app_ip" -c check_service
 
 if [[ ${1:-} == --restart-drill ]]; then
-  ssh ubuntu@192.168.56.10 sudo bash -s <<'REMOTE'
+  ssh "${app_ssh[@]}" sudo bash -s <<'REMOTE'
 set -euo pipefail
 before=$(systemctl show -p MainPID --value nl2sql)
 [[ $before != 0 ]]
@@ -25,5 +25,5 @@ for _ in {1..30}; do
 done
 exit 1
 REMOTE
-  python3 devops/bin/smoke.py
+  python3 devops/bin/smoke.py "$app_url"
 fi

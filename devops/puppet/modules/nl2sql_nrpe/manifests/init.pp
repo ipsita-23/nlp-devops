@@ -1,4 +1,9 @@
 class nl2sql_nrpe {
+  $ops_ip = $facts['nl2sql_ops_ip'] ? {
+    undef   => '192.168.56.20',
+    default => $facts['nl2sql_ops_ip'],
+  }
+
   package { ['nagios-nrpe-server', 'monitoring-plugins-basic', 'sudo']:
     ensure => installed,
   }
@@ -20,7 +25,7 @@ class nl2sql_nrpe {
 
   file { '/etc/nagios/nrpe.cfg':
     ensure  => file,
-    source  => 'puppet:///modules/nl2sql_nrpe/nrpe.cfg',
+    content => epp('nl2sql_nrpe/nrpe.cfg.epp', { 'ops_ip' => $ops_ip }),
     mode    => '0644',
     require => Package['nagios-nrpe-server'],
     notify  => Service['nagios-nrpe-server'],

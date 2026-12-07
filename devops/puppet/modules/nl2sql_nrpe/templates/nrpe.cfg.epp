@@ -1,8 +1,9 @@
+<%- | String $ops_ip | -%>
 log_facility=daemon
 server_port=5666
 nrpe_user=nagios
 nrpe_group=nagios
-allowed_hosts=127.0.0.1,192.168.56.20
+allowed_hosts=127.0.0.1,<%= $ops_ip %>
 dont_blame_nrpe=0
 command_timeout=10
 connection_timeout=30

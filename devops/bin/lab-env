@@ -1,0 +1,35 @@
+lab_platform=${NL2SQL_PLATFORM:-linux}
+case "$lab_platform" in
+  linux)
+    terraform_dir=devops/terraform
+    app_ip=192.168.56.10
+    ops_ip=192.168.56.20
+    app_url="http://$app_ip"
+    app_ssh=("ubuntu@$app_ip")
+    ops_ssh=("ubuntu@$ops_ip")
+    ;;
+  macos)
+    terraform_dir=devops/terraform-macos
+    export LIMA_HOME="$HOME/.lima"
+    app_config=$(limactl list --format '{{.SSHConfigFile}}' nl2sql-app-node)
+    ops_config=$(limactl list --format '{{.SSHConfigFile}}' nl2sql-ops-node)
+    app_ssh=(-F "$app_config" lima-nl2sql-app-node)
+    ops_ssh=(-F "$ops_config" lima-nl2sql-ops-node)
+    lima_guest_ip() {
+      ssh "$@" ip -4 route get 192.0.2.1 |
+        awk '{ for (i = 1; i < NF; i++) if ($i == "src") print $(i+1) }'
+    }
+    app_ip=$(lima_guest_ip "${app_ssh[@]}")
+    ops_ip=$(lima_guest_ip "${ops_ssh[@]}")
+    app_url=http://127.0.0.1:8080
+    ipv4='^[0-9]{1,3}(\.[0-9]{1,3}){3}$'
+    if [[ ! $app_ip =~ $ipv4 || ! $ops_ip =~ $ipv4 ]]; then
+      printf 'Expected an IPv4 address on the default route in each Lima VM.\n' >&2
+      exit 1
+    fi
+    ;;
+  *)
+    printf 'Expected NL2SQL_PLATFORM=linux or macos.\n' >&2
+    exit 1
+    ;;
+esac

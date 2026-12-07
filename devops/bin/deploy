@@ -2,18 +2,26 @@
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
+source devops/bin/lab-env
 revision=$(git rev-parse --verify "${1:-HEAD}^{commit}")
 git cat-file -e "$revision:devops/puppet/manifests/site.pp"
 archive=$(mktemp)
 trap 'rm -f "$archive"' EXIT
 git archive --format=tar "$revision" > "$archive"
 
-for host in 192.168.56.10 192.168.56.20; do
-  destination="ubuntu@$host"
-  ssh "$destination" sudo cloud-init status --wait
-  remote_archive=$(ssh "$destination" 'mktemp /tmp/nl2sql.XXXXXX')
-  scp -q "$archive" "$destination:$remote_archive"
-  ssh "$destination" sudo bash -s -- "$revision" "$remote_archive" <<'REMOTE'
+for role in app ops; do
+  destination=("${app_ssh[@]}")
+  if [[ $role == ops ]]; then
+    destination=("${ops_ssh[@]}")
+  fi
+  status=0
+  ssh "${destination[@]}" cloud-init status --wait || status=$?
+  if [[ $status != 0 && $status != 2 ]]; then
+    exit "$status"
+  fi
+  remote_archive=$(ssh "${destination[@]}" 'mktemp /tmp/nl2sql.XXXXXX')
+  ssh "${destination[@]}" "cat > '$remote_archive'" < "$archive"
+  ssh "${destination[@]}" sudo bash -s -- "$revision" "$remote_archive" "$app_ip" "$ops_ip" <<'REMOTE'
 set -euo pipefail
 revision=$1
 archive=$2
@@ -26,11 +34,20 @@ flock 9
 temporary=$(mktemp -d /opt/nl2sql/.stage.XXXXXX)
 trap 'rm -rf "$temporary"; rm -f "$archive"' EXIT
 
+if [[ ! -x /usr/bin/puppet ]]; then
+  apt-get -o Acquire::Retries=3 update
+  DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends puppet-agent
+fi
+
 if [[ ! -d $stage ]]; then
   mkdir "$temporary/repo"
   tar --extract --file="$archive" --directory="$temporary/repo" --no-same-owner
   mv "$temporary/repo" "$stage"
 fi
+
+install -d -m 0755 /etc/facter/facts.d
+printf 'nl2sql_app_ip=%s\nnl2sql_ops_ip=%s\n' "$3" "$4" > "$temporary/network.txt"
+install -m 0644 "$temporary/network.txt" /etc/facter/facts.d/nl2sql-network.txt
 
 result=0
 FACTER_nl2sql_release="$revision" /usr/bin/puppet apply --detailed-exitcodes \
@@ -47,7 +64,7 @@ REMOTE
 done
 
 for _ in {1..30}; do
-  if python3 devops/bin/smoke.py; then
+  if python3 devops/bin/smoke.py "$app_url"; then
     exit 0
   fi
   sleep 2

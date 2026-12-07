@@ -1,40 +1,3 @@
-terraform {
-  required_version = ">= 1.8"
-
-  required_providers {
-    libvirt = {
-      source  = "dmacvicar/libvirt"
-      version = "0.9.9"
-    }
-  }
-}
-
-provider "libvirt" {
-  uri = "qemu:///system"
-}
-
-variable "ssh_public_key_file" {
-  description = "Path to the operator's SSH public key."
-  type        = string
-  default     = "~/.ssh/id_ed25519.pub"
-}
-
-locals {
-  subnet  = "192.168.56.0/24"
-  gateway = "192.168.56.1"
-  nodes = {
-    app = { ip = "192.168.56.10", memory = 4194304 }
-    ops = { ip = "192.168.56.20", memory = 2097152 }
-  }
-}
-
-resource "libvirt_network" "lab" {
-  name      = "nl2sql-lab"
-  autostart = true
-  forward   = { mode = "nat" }
-  ips       = [{ address = local.gateway, prefix = 24 }]
-}
-
 resource "libvirt_volume" "ubuntu" {
   name   = "nl2sql-ubuntu-noble.qcow2"
   pool   = "default"
@@ -66,26 +29,11 @@ resource "libvirt_cloudinit_disk" "init" {
     instance-id    = "nl2sql-${each.key}"
     local-hostname = "${each.key}-node"
   })
-  user_data = "#cloud-config\n${yamlencode({
-    hostname            = "${each.key}-node"
-    ssh_pwauth          = false
-    disable_root        = true
-    ssh_authorized_keys = [trimspace(file(pathexpand(var.ssh_public_key_file)))]
-    package_update      = true
-    packages            = ["puppet-agent", "ufw", "chrony"]
-    runcmd = concat(
-      [
-        "ufw default deny incoming",
-        "ufw default allow outgoing",
-        "ufw allow from ${local.gateway} to any port 22 proto tcp",
-      ],
-      each.key == "app" ? [
-        "ufw allow from ${local.subnet} to any port 80 proto tcp",
-        "ufw allow from ${local.nodes.ops.ip} to any port 5666 proto tcp",
-      ] : [],
-      ["ufw --force enable"]
-    )
-  })}"
+  user_data = "#cloud-config\n${yamlencode(merge({
+    hostname       = "${each.key}-node"
+    package_update = true
+    packages       = ["puppet-agent", "ufw", "chrony"]
+  }, local.guest_security[each.key]))}"
   network_config = yamlencode({
     version = 2
     ethernets = {
@@ -142,9 +90,4 @@ resource "libvirt_domain" "node" {
     }]
     consoles = [{ type = "pty", target = { type = "serial", port = "0" } }]
   }
-}
-
-output "hosts" {
-  description = "Private IPv4 addresses for the app and monitoring nodes."
-  value       = { for role, node in local.nodes : role => node.ip }
 }
